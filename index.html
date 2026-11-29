@@ -4417,6 +4417,149 @@ function pkDraw(){
 }
 profInit();
 initTitleCheat();
+/* ===== 패치 16: 구글 로그인 개선 (자동 동기화 · 계정 카드 · 오류 안내) ===== */
+var FBMSG={'auth/unauthorized-domain':'이 사이트 주소가 Firebase 승인 도메인에 없습니다 (Firebase 콘솔 → Authentication → 설정 → 승인된 도메인에 추가)','auth/operation-not-allowed':'Firebase에서 Google 로그인이 켜져 있지 않습니다','auth/network-request-failed':'네트워크 오류 — 인터넷·방화벽을 확인하세요','auth/web-storage-unsupported':'브라우저가 저장소를 막고 있습니다 (쿠키·사생활 보호 설정 확인)','auth/internal-error':'Firebase 내부 오류 — 잠시 후 다시 시도하세요'};
+function fbMsg(e){var c=e&&e.code;return FBMSG[c]||c||'알 수 없는 오류'}
+function fbClock(){var d=new Date();return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)}
+function fbStat(s){FB.st=s||'';fbUi()}
+function fbUi(){
+ if(FB.btn)FB.btn.textContent=FB.user?'☁ '+(FB.user.displayName||'구글')+' (로그아웃)':'☁ 구글 로그인';
+ var c=$('gCard');if(!c)return;
+ var u=FB.user,h;
+ if(u){h=(u.photoURL?'<img src="'+escH(u.photoURL)+'" alt="" referrerpolicy="no-referrer">':'')+'<div style="text-align:left"><b>'+escH(u.displayName||'구글 계정')+'</b><div class="gsub">'+escH(u.email||'')+(FB.st?' · '+escH(FB.st):'')+'</div></div><button class="btn" data-g="1" style="padding:4px 12px;font-size:13px;background:#2a323e;color:#dfe6ee">로그아웃</button>'}
+ else h='<button class="btn gg" data-g="1"><b style="color:#4285f4">G</b> 구글로 로그인</button><div class="gsub">'+(FB.st?escH(FB.st):'로그인하면 진행 상황이 자동 저장되고, 다른 컴퓨터에서도 이어서 할 수 있어요')+'</div>';
+ c.innerHTML=h;
+}
+function fbUser(u){
+ FB.user=u||null;FB.last=0;FB.sig='';FB.st='';fbUi();
+ if(u){toast('☁ '+(u.displayName||u.email||'구글 계정')+' 님 로그인됨');fbSync()}
+ else if(FB.was)toast('☁ 로그아웃했습니다');
+ FB.was=!!u;
+}
+function fbErr(e){
+ var n=Date.now();if(n-(FB.et||0)<60000)return;FB.et=n;
+ var c=e&&e.code;
+ toast('☁ 클라우드 오류 — '+(c==='permission-denied'?'Firestore 보안 규칙이 접근을 막고 있습니다 (users 문서 읽기·쓰기 허용 필요)':c==='unavailable'?'서버에 연결할 수 없습니다':c||'알 수 없는 오류'));
+}
+function fbSignIn(redirect){
+ var pv=new firebase.auth.GoogleAuthProvider(),p;
+ pv.setCustomParameters({prompt:'select_account'});
+ FB.busy=true;fbStat('로그인 중…');
+ p=redirect?FB.auth.signInWithRedirect(pv):FB.auth.signInWithPopup(pv);
+ p.then(function(){FB.busy=false}).catch(function(e){
+  FB.busy=false;fbStat('');
+  var c=e&&e.code;
+  if(c==='auth/popup-blocked'||c==='auth/operation-not-supported-in-this-environment'){toast('팝업이 막혀 페이지 이동 방식으로 로그인합니다…');setTimeout(function(){fbSignIn(true)},600);return}
+  if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request'){toast('로그인 창이 닫혔습니다');return}
+  toast('로그인 실패 — '+fbMsg(e));
+ });
+}
+function fbLogin(){
+ if(location.protocol==='file:'){toast('파일로 직접 연 게임에서는 구글 로그인이 안 됩니다. 호스팅된 주소로 접속하세요');return}
+ if(!FB_CONFIG){toast('구글 저장은 아직 설정되지 않았습니다');return}
+ if(FB.user){if(confirm('구글 계정 ('+(FB.user.displayName||FB.user.email||'')+') 에서 로그아웃할까요?\n(이 컴퓨터의 저장은 그대로 남습니다)'))FB.auth.signOut();return}
+ if(FB.busy)return;
+ if(!FB.ready){
+  if(FB.loading){toast('로그인 준비 중입니다. 잠시 후 다시 눌러 주세요');return}
+  fbInit(function(){toast('준비되었습니다. 한 번 더 눌러 로그인하세요')});return;
+ }
+ fbSignIn(false);
+}
+/* --- 저장 정보 비교 --- */
+function fbLT(n){var s=null,t=0;try{s=localStorage.getItem(profKey(n))}catch(e){}if(!s)return {s:null,t:0};try{t=JSON.parse(s).time||0}catch(e){}return {s:s,t:t}}
+function fbInfo(s){try{var o=JSON.parse(s);return {t:o.time||0,l:o.lvl||1,f:o.floor||1,g:o.gold||0}}catch(e){return {t:0,l:0,f:0,g:0}}}
+function fbDesc(i){var d='';try{d=new Date(i.t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){}return 'Lv.'+i.l+' · '+i.f+'층 · 코인 '+fmtN(i.g)+' · '+d}
+function fbPull(n,data){
+ var k=profKey(n),ls=null;
+ try{ls=localStorage.getItem(k)}catch(e){}
+ try{if(ls&&ls!==data)localStorage.setItem(k+'_bak',ls);localStorage.setItem(k,data);return true}catch(e){return false}
+}
+function fbPushN(n,s,bak){
+ if(!FB.user||!FB.db||!s)return;
+ var t=0,o={v:1,name:FB.user.displayName||''};
+ try{t=JSON.parse(s).time||0}catch(e){}
+ if(n===1){o.data=s;o.time=t||Date.now()}else{o['d'+n]=s;o['t'+n]=t||Date.now()}
+ if(bak)o['b'+n]=bak;
+ return FB.db.collection('users').doc(FB.user.uid).set(o,{merge:true}).catch(fbErr);
+}
+/* --- 로그인 직후 자동 동기화: 더 최신인 쪽이 이기고, 충돌할 때만 물어봅니다 --- */
+function fbSync(){
+ var u=FB.user;if(!u||!FB.db)return;
+ fbStat('동기화 중…');
+ FB.db.collection('users').doc(u.uid).get().then(function(d){
+  if(FB.user!==u)return;
+  var x=d.exists?d.data():{},cur=profNo(),pulled=[],pushed=[],n,cd,l,ci,li,pull,push,asked;
+  for(n=1;n<=3;n++){
+   cd=n===1?x.data:x['d'+n];l=fbLT(n);pull=false;push=false;asked=false;
+   if(!cd&&!l.s)continue;
+   if(!cd)push=true;
+   else if(!l.s)pull=true;
+   else{
+    ci=fbInfo(cd);li=fbInfo(l.s);
+    if(cd===l.s||ci.t===li.t)continue;
+    pull=ci.t>li.t;push=!pull;
+    if((pull&&ci.l<li.l)||(push&&li.l<ci.l)){
+     asked=true;
+     pull=confirm('프로필 '+n+'번: 구글 계정과 이 컴퓨터의 저장이 서로 다릅니다.\n\n구글: '+fbDesc(ci)+'\n이 컴퓨터: '+fbDesc(li)+'\n\n확인 = 구글 저장을 불러오기 (이 컴퓨터 저장은 백업됩니다)\n취소 = 이 컴퓨터 저장을 구글에 올리기 (구글의 이전 저장은 백업됩니다)');
+     push=!pull;
+    }
+   }
+   if(pull){
+    if(n===cur&&(G.state==='play'||G.state==='dead')){
+     if(G.arena)continue;
+     if(asked||confirm('구글 계정에 더 최신 저장이 있습니다 ('+fbDesc(fbInfo(cd))+').\n지금 진행 중인 게임을 이 저장으로 바꿀까요?\n(취소하면 지금 진행 상황이 유지됩니다)')){if(fbPull(n,cd)){loadSave(cd);pulled.push(n)}}
+     continue;
+    }
+    if(fbPull(n,cd))pulled.push(n);
+   }else if(push){fbPushN(n,l.s,cd);pushed.push(n)}
+  }
+  if(G.state==='ready'){autoOn=false;updCont();if(window.profRender)window.profRender()}
+  fbStat('☁ 동기화됨 '+fbClock());
+  toast(pulled.length?'☁ 구글 저장을 불러왔습니다 (프로필 '+pulled.join(', ')+'번)'+(G.state==='ready'?' — 「이어하기」를 누르세요':''):pushed.length?'☁ 이 컴퓨터의 저장을 구글에 올렸습니다':'☁ 구글 저장과 동기화되어 있습니다');
+ }).catch(function(e){fbStat('☁ 동기화 실패');fbErr(e)});
+}
+/* --- 자동 저장: 바뀐 내용만, 45초에 한 번씩 (탭을 닫거나 숨길 때는 즉시) --- */
+function fbSig(s){try{var o=JSON.parse(s);delete o.time;return JSON.stringify(o)}catch(e){return s}}
+function fbPush(s,loud){
+ if(!FB.user||!FB.db||!s)return;
+ var sig=fbSig(s),t=0;
+ if(!loud&&sig===FB.sig)return;
+ try{t=JSON.parse(s).time||0}catch(e){}
+ FB.sig=sig;fbStat('저장 중…');
+ FB.db.collection('users').doc(FB.user.uid).set(profDoc(s,t),{merge:true})
+  .then(function(){fbStat('☁ 저장됨 '+fbClock());if(loud)toast('☁ 구글 계정에 저장했습니다')})
+  .catch(function(e){FB.sig='';fbStat('☁ 저장 실패');fbErr(e)});
+}
+function fbPushSoon(s,loud){
+ if(!FB.user)return;
+ if(!loud&&!document.hidden&&!FB.fl&&Date.now()-FB.last<45000)return;
+ FB.last=Date.now();fbPush(s,loud);
+}
+function doSave(quiet){
+ if(!canSave()){if(!quiet)toast('지금은 저장할 수 없습니다 (1v1·거래 중이거나 사망 상태)');return false}
+ try{
+  var _s=saveStr();localStorage.setItem(SAVE_KEY,_s);autoOn=true;
+  if(FB.user&&FB.db){if(quiet)fbPushSoon(_s,false);else fbPush(_s,true)}
+  else if(!quiet)toast(FB.user?'로컬 저장 완료 — 구글 저장 연결이 아직 준비되지 않았습니다':'로컬 저장 완료 — 구글 로그인하면 다른 컴퓨터에서도 이어서 할 수 있어요');
+  return true;
+ }catch(e){if(!quiet)toast('저장 실패: 브라우저 저장소를 쓸 수 없습니다');return false}
+}
+window.addEventListener('pagehide',function(){FB.fl=1},true);
+/* --- 시작 화면 로그인 카드 --- */
+(function(){
+ var st=$('start');if(!st||$('gCard'))return;
+ var s=document.createElement('style');
+ s.textContent='#gCard{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;background:#151a22;border:1px solid #262e3a;border-radius:10px;padding:10px 16px;max-width:640px;width:100%}#gCard .gg{background:#fff;color:#3c4043;font-weight:700;padding:7px 18px;font-size:15px}#gCard .gg:hover{background:#eef2f7}#gCard img{width:36px;height:36px;border-radius:50%}#gCard .gsub{font-size:12px;color:#8794a3}';
+ document.head.appendChild(s);
+ var c=document.createElement('div');c.id='gCard';
+ var pf=st.querySelector('[data-pf]'),box=pf&&pf.parentNode;
+ st.insertBefore(c,box||st.querySelector('.btn'));
+ c.addEventListener('click',function(ev){if(ev.target.closest('[data-g]')){sfx('ui');fbLogin()}});
+ fbUi();
+})();
+/* 리다이렉트 로그인 결과(오류) 확인 */
+(function w(){if(FB.ready&&!FB.rr){FB.rr=1;try{FB.auth.getRedirectResult().catch(function(e){toast('로그인 실패 — '+fbMsg(e))})}catch(e){}}else if(!FB.rr)setTimeout(w,500)})();
+
 preloadFonts();
 netInit();
 reset();
