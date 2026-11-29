@@ -3977,8 +3977,17 @@ function saveStr(){
 }
 function doSave(quiet){
  if(!canSave()){if(!quiet)toast('지금은 저장할 수 없습니다 (1v1·거래 중이거나 사망 상태)');return false}
- try{var _s=saveStr();localStorage.setItem(SAVE_KEY,_s);autoOn=true;fbPushSoon(_s,!quiet);if(!quiet)toast('저장 완료 — Lv.'+G.p.lvl+' · '+(G.scene==='town'?'마을':G.floor+'층'));return true}
- catch(e){if(!quiet)toast('저장 실패: 브라우저 저장소를 쓸 수 없습니다');return false}
+ try{
+  var _s=saveStr();localStorage.setItem(SAVE_KEY,_s);autoOn=true;
+  if(FB&&FB.user&&FB.db){
+   /* 수동 저장은 15초 제한을 거치지 않고 즉시 구글 계정에 업로드 */
+   fbPush(_s,!quiet);
+   if(quiet){} /* 자동 저장은 별도 완료 알림 없이 진행 */
+  }else if(FB&&FB.user&&!FB.db){if(!quiet)toast('로컬 저장 완료 — 구글 저장 연결이 아직 준비되지 않았습니다')}
+  else if(!quiet)toast('로컬 저장 완료 — 다른 컴퓨터에서도 사용하려면 구글 로그인이 필요합니다');
+  if(!quiet&&FB&&FB.user&&FB.db)toast('로컬 저장 완료 — 구글 계정 업로드 중…');
+  return true;
+ }catch(e){if(!quiet)toast('저장 실패: 브라우저 저장소를 쓸 수 없습니다');return false}
 }
 function applySave(o){
  if(!o||o.v!==1)throw new Error('bad');
@@ -4207,7 +4216,7 @@ var BGF=0,BGL=performance.now();
  var st=document.createElement('style');
  st.textContent='#tut{position:fixed;left:12px;top:90px;width:320px;z-index:30;flex-direction:column;align-items:stretch;gap:12px;padding:16px 18px;border-width:2px;border-left-width:6px;box-shadow:0 0 24px rgba(224,166,74,.3);max-height:calc(100vh - 110px);overflow:auto}#tut .tut-b{min-width:0}#tut .tut-n{font-size:15px}#tut .tut-b b{font-size:25px;line-height:1.3}#tut .tut-b span{display:block;margin-top:6px;font-size:17px;line-height:1.6;color:#c4cfdb}#tut .tut-bar{height:5px;margin-top:10px}#tut .tut-btns .btn{padding:8px 18px;font-size:16px}@media(max-width:1260px){#tut{top:auto;bottom:12px;width:270px;opacity:.96}#tut .tut-b b{font-size:21px}#tut .tut-b span{font-size:15px}}';
  document.head.appendChild(st);
- var row=$('netHost')&&$('netHost').parentNode,rm=['튜토리얼','💾 저장','📂 이어하기','내보내기','가져오기'];
+ var row=$('netHost')&&$('netHost').parentNode,rm=['튜토리얼','📂 이어하기','내보내기','가져오기'];
  if(row)Array.prototype.slice.call(row.children).forEach(function(b){if(b.tagName==='BUTTON'&&rm.indexOf(b.textContent.trim())>=0)b.remove()});
 })();
 /* 탭이 가려져도(방장·리더가 다른 창을 써도) 몹 시뮬레이션과 네트워크 중계가 계속 돌게 함 */
