@@ -4190,7 +4190,7 @@ function fbInit(cb){
  var u=['https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js','https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js'],i=0;
  (function nx(){
   if(i>=u.length){
-   try{if(!firebase.apps.length)firebase.initializeApp(FB_CONFIG);FB.auth=firebase.auth();FB.db=firebase.firestore();FB.ready=true;FB.loading=false;FB.auth.onAuthStateChanged(fbUser);if(cb)cb()}
+   try{if(!firebase.apps.length)firebase.initializeApp(FB_CONFIG);FB.auth=firebase.auth();FB.db=firebase.firestore();try{FB.db.settings({experimentalForceLongPolling:true,merge:true})}catch(e){}FB.ready=true;FB.loading=false;FB.auth.onAuthStateChanged(fbUser);if(cb)cb()}
    catch(e){FB.loading=false;toast('구글 저장 초기화에 실패했습니다')}
    return;
   }
