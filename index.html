@@ -4127,29 +4127,43 @@ function fbPushN(n,s){
 function fbSync(){
  var u=FB.user;if(!u||!FB.db)return;
  FB.db.collection('users').doc(u.uid).get().then(function(d){
-  /* 구글 계정에 저장된 프로필 1~3이 항상 우선: 로그인하면 이 컴퓨터의 저장을 구글 저장으로 맞춘다 */
-  var cur=profNo(),x=d.exists?d.data():{},got=[],have=[],n,cd,ct,k,ls;
+  var cur=profNo(),x=d.exists?d.data():{},cloud=[],n,cd,k,ls,got=[],activeData=null;
+  /* 먼저 구글 계정에 저장된 프로필을 모두 확인한다. 로그인만으로 현재 컴퓨터 데이터가 클라우드에 덮어써지지 않게 한다. */
   for(n=1;n<=3;n++){
-   cd=n===1?x.data:x['d'+n];ct=(n===1?x.time:x['t'+n])||0;k=profKey(n);ls=null;
-   try{ls=localStorage.getItem(k)}catch(e){ls=null}
-   if(!cd){if(ls){fbPushN(n,ls);toast('☁ 이 컴퓨터의 프로필 '+n+'을 구글 계정에 올렸습니다')}continue}
-   have.push(n);
-   if(ls===cd)continue;
-   if(n===cur&&G.state==='play'){
-    if(confirm('구글 계정에 저장된 프로필 '+n+'이 있습니다. 불러올까요?\n(취소하면 지금 진행 상황이 구글 계정에 덮어써집니다)')){try{if(ls)localStorage.setItem(k+'_bak',ls);localStorage.setItem(k,cd)}catch(e){}loadSave(cd)}
-    else fbPushN(n,ls||saveStr());
-    continue;
-   }
-   try{if(ls)localStorage.setItem(k+'_bak',ls);localStorage.setItem(k,cd);got.push(n)}catch(e){}
+   cd=n===1?x.data:x['d'+n];
+   if(cd)cloud.push({n:n,data:cd});
   }
+  if(!cloud.length){
+   toast('☁ 이 구글 계정에는 저장된 프로필이 없습니다. 현재 컴퓨터 데이터는 그대로 유지됩니다. 게임에서 저장 버튼을 누르면 구글 계정에 저장할 수 있습니다.');
+   return;
+  }
+  if(!confirm('구글 계정에 저장된 프로필 '+cloud.map(function(v){return v.n+'번'}).join(', ')+'을 발견했습니다.\n\n확인: 구글 계정 데이터를 이 컴퓨터로 불러오기\n취소: 현재 컴퓨터 데이터 유지 (구글 데이터는 변경하지 않음)')){
+   toast('☁ 구글 데이터 불러오기를 취소했습니다. 현재 컴퓨터 데이터는 유지됩니다.');
+   return;
+  }
+  cloud.forEach(function(v){
+   k=profKey(v.n);ls=null;
+   try{ls=localStorage.getItem(k)}catch(e){ls=null}
+   try{
+    if(ls&&ls!==v.data)localStorage.setItem(k+'_bak',ls);
+    localStorage.setItem(k,v.data);
+    got.push(v.n);
+    if(v.n===cur)activeData=v.data;
+   }catch(e){}
+  });
   if(got.length){
    if(G.state!=='play'){
     var hc=false;try{hc=!!localStorage.getItem(profKey(cur))}catch(e){}
     if(!hc){try{localStorage.setItem('ddprof',String(got[0]))}catch(e){}SAVE_KEY=profKey(got[0])}
     autoOn=false;updCont();if(window.profRender)window.profRender();
+   }else if(activeData){
+    /* 게임 도중 로그인한 경우 현재 선택된 프로필의 구글 데이터를 실제 게임에도 적용한다. */
+    loadSave(activeData);
    }
-   toast('☁ 구글 계정의 프로필 '+got.join(', ')+'번을 불러왔습니다 — 프로필을 골라 「이어하기」를 누르세요');
-  }else if(!have.length)toast('☁ 이 구글 계정(' +(u.email||u.displayName||'')+')에는 저장된 프로필이 아직 없습니다');
+   toast('☁ 구글 계정의 프로필 '+got.join(', ')+'번을 불러왔습니다');
+  }else{
+   toast('☁ 구글 데이터를 불러오지 못했습니다. 브라우저 저장 공간을 확인하세요.');
+  }
  }).catch(function(e){toast('☁ 클라우드 저장을 불러오지 못했습니다 ('+((e&&e.code)||'오류')+')')});
 }
 function fbSyncOld(){
