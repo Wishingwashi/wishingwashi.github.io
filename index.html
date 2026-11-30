@@ -2631,11 +2631,6 @@ function aucBidding(){return false}
 function aucTimerText(){return fmtT(Math.max(0,G.aucT))}
 function tickAuction(dt){
  var ch=false;
- G.aucT-=dt;
- if(G.aucT<=0){
-  refreshAuction();G.aucT=AUC_RESET;toast('경매 물품이 새로 올라왔습니다');if(G.ui==='auction')renderPanel();
- }
- if(G.ui==='auction'){var te=$('aucTimer');if(te)te.textContent=aucTimerText()}
  G.sell.forEach(function(x){
   if(x.done)return;
   x.t-=dt;if(x.t>0)return;
@@ -2977,7 +2972,7 @@ $('panel').addEventListener('click',function(ev){
 });
 function start(){autoOn=true;G.state='play';$('start').hidden=true;$('dead').hidden=true;cv.focus();tutStart()}
 function restart(){if(G.trade)trClose();selfClear();duEnd();
- var o=G,keep={bk:o.bk,bkcd:o.bkcd,bkOk:o.bkOk,maxFloor:o.maxFloor,quest:o.quest,floorPick:o.floorPick,warps:o.warps,tix:o.tix,guards:o.guards||0,maxLv:o.maxLv,sell:o.sell,comp:o.comp,party:o.party,unl:o.unl,gold:o.gold+aucRefund(o),learned:o.learned,lv:o.lv,cp:o.cp,slots:o.slots,scr:o.scr,scrolls:o.scrolls,ult:o.ult,ultcd:o.ultcd,owned:o.owned,wc:o.wc,wl:o.wl,eq:o.eq,armor:o.armor,ac:o.ac,al:o.al,eqA:o.eqA,floor:(o.floor>=20000?1:o.floor)};
+ var o=G,keep={bk:o.bk,bkcd:o.bkcd,bkOk:o.bkOk,maxFloor:o.maxFloor,quest:o.quest,floorPick:o.floorPick,warps:o.warps,skips:o.skips||0,tix:o.tix,guards:o.guards||0,maxLv:o.maxLv,sell:o.sell,comp:o.comp,party:o.party,unl:o.unl,gold:o.gold+aucRefund(o),learned:o.learned,lv:o.lv,cp:o.cp,slots:o.slots,scr:o.scr,scrolls:o.scrolls,ult:o.ult,ultcd:o.ultcd,owned:o.owned,wc:o.wc,wl:o.wl,eq:o.eq,armor:o.armor,ac:o.ac,al:o.al,eqA:o.eqA,floor:(o.floor>=20000?1:o.floor)};
  reset();for(var kx in keep)G[kx]=keep[kx];
  var pp=G.p;pp.lvl=1;pp.xp=0;
  {var nl=Math.max(1,o.p.lvl-5),q5;pp.lvl=nl;G.sp=0;for(q5=2;q5<=nl;q5++)G.sp+=statPointsForLevel(q5)}
@@ -3966,7 +3961,7 @@ function profInit(){
  }
 }
 var SAVE_KEY=profKey(),autoOn=false,
-SAVE_F=['gold','kills','floor','maxFloor','maxLv','sp','tix','guards','warps','scrolls','ultcd','eq','owned','wc','wl','armor','ac','al','eqA','learned','lv','cp','slots','scr','ult','unl','comp','party','quest','sell','st','bk','bkOk'];
+SAVE_F=['gold','kills','floor','maxFloor','maxLv','sp','tix','guards','warps','scrolls','ultcd','eq','owned','wc','wl','armor','ac','al','eqA','learned','lv','cp','slots','scr','ult','unl','comp','party','quest','sell','st','bk','bkOk','skips'];
 function hasSave(){try{return !!localStorage.getItem(SAVE_KEY)}catch(e){return false}}
 function canSave(){return G.state==='play'&&!G.arena&&!(G.trade&&G.trade.esc)}
 function saveStr(){
@@ -4716,6 +4711,168 @@ var ultFx19=ultFx;ultFx=function(ids){ultFx19(ids);fx19Name('궁극기')};
 var castBankai19=castBankai0;castBankai0=function(f){var n=G.sc.length;castBankai19(f);if(G.sc.length>n)fx19Name('BANKAI')};
 var tickCmp19=tickCmp;tickCmp=function(dt,field){if(!field)return tickCmp19(dt,field);capBegin();try{tickCmp19(dt,field)}finally{capEnd()}};
 var netTick19=netTick;netTick=function(ts){fx19Flush();netTick19(ts)};
+
+/* ===== 패치 20: 공유 경매장 · 특수 보스 스킵권 ===== */
+var AU20={lots:[],rt:AUC_RESET,wait:30,role:null,seq:0,last:0,sent:0,sig:''};
+function au20Auth(){return NET.host}
+function au20Me(){return NET.host?'h':NET.me}
+function au20Next(l){return l.top?Math.round(l.price*(1+AUC_STEP)):l.price}
+function au20Left(l){return l.top&&!l.sold?Math.max(0,Math.ceil((l.end-Date.now())/1000)):0}
+function au20Render(){if(G.ui==='auction')renderPanel()}
+function au20New(o){o.uid='a'+Date.now().toString(36)+'_'+(++AU20.seq)+'_'+Math.floor(Math.random()*1e6);o.price=AUC_START;o.top=null;o.tn='';o.end=0;o.sold=false;return o}
+function au20Fill(){
+ var keep=AU20.lots.filter(function(l){return l.top&&!l.sold}),pool=[],items=[],q=function(n){return Math.floor(Math.random()*n)+1};
+ var has=function(k){return keep.some(function(l){return l.k===k})};
+ WP.forEach(function(w,i){if(w.au)pool.push({k:'weapon',id:i})});
+ AR.forEach(function(a,i){if(a.au)pool.push({k:'armor',id:i})});
+ SK.forEach(function(s,i){if(s.au)pool.push({k:'skill',id:i})});
+ pool=pool.filter(function(p){return !keep.some(function(l){return l.k===p.k&&l.id===p.id})});
+ var n=2-keep.filter(function(l){return l.k==='weapon'||l.k==='armor'||l.k==='skill'}).length;
+ while(n-->0&&pool.length)items.push(au20New(pool.splice(Math.floor(Math.random()*pool.length),1)[0]));
+ if(!has('ticket'))items.push(au20New({k:'ticket',id:0,qty:q(10)}));
+ if(!has('scroll'))items.push(au20New({k:'scroll',id:0,qty:q(10)}));
+ if(!has('guard'))items.push(au20New({k:'guard',id:0,qty:q(5)}));
+ if(!has('skip'))items.push(au20New({k:'skip',id:0,qty:1}));
+ var ord={weapon:0,armor:0,skill:0,ticket:1,scroll:2,guard:3,skip:4};
+ AU20.lots=keep.concat(items).sort(function(a,b){return ord[a.k]-ord[b.k]});AU20.rt=AUC_RESET;
+}
+function au20State(){
+ return {t:'au',a:'st',rt:AU20.rt,lots:AU20.lots.map(function(l){return {uid:l.uid,k:l.k,id:l.id,qty:l.qty,price:l.price,top:l.top,tn:l.tn,sold:l.sold,left:l.top&&!l.sold?l.end-Date.now():0}})};
+}
+function au20Cast(){if(au20Auth()&&NET.on){bcast(au20State());AU20.sent=Date.now()}}
+function au20To(id,m){if(id==='h')au20Client(m);else send(pc(id),m)}
+/* --- 방장(또는 혼자일 때): 입찰 판정 --- */
+function au20Host(id,d){
+ if(d.a==='bid'){
+  var l=AU20.lots.filter(function(x){return x.uid===d.uid})[0];
+  if(!l||l.sold||l.top===id||d.price!==au20Next(l)||(l.top&&Date.now()>=l.end)){au20To(id,{t:'au',a:'no',uid:d.uid,price:d.price});au20Cast();return}
+  var prev=l.top,pp=l.price;
+  l.top=id;l.tn=String(d.n||'?').slice(0,10);l.price=d.price;l.end=Date.now()+AU20.wait*1000;
+  if(prev)au20To(prev,{t:'au',a:'out',uid:l.uid,price:pp,by:l.tn});
+  au20Cast();au20Render();
+ }else if(d.a==='quit'){au20Drop(function(t){return t===id});au20Cast();au20Render()}
+}
+function au20Drop(fn){var ch=false;AU20.lots.forEach(function(l){if(l.top&&!l.sold&&fn(l.top,l)){l.top=null;l.tn='';l.end=0;l.price=AUC_START;ch=true}});return ch}
+/* --- 입찰자 쪽: 환급·낙찰 --- */
+function au20Back(uid,price){var h=G.hold&&G.hold[uid];if(!h||h!==price)return 0;delete G.hold[uid];G.gold+=h;return h}
+function au20Grant(l){
+ var n=l.qty||1;
+ if(l.k==='ticket')G.tix+=n;
+ else if(l.k==='scroll')G.scrolls+=n;
+ else if(l.k==='guard')G.guards=(G.guards||0)+n;
+ else if(l.k==='skip')G.skips=(G.skips|0)+n;
+ else pickup({k:l.k,id:l.id});
+}
+function au20Client(d){
+ if(d.a==='st'&&!au20Auth()){
+  var now=Date.now();AU20.rt=+d.rt||0;
+  AU20.lots=(Array.isArray(d.lots)?d.lots:[]).slice(0,20).filter(function(l){return l&&(['ticket','scroll','guard','skip'].indexOf(l.k)>=0||(l.k==='weapon'&&WP[l.id])||(l.k==='armor'&&AR[l.id])||(l.k==='skill'&&SK[l.id]))}).map(function(l){l.end=now+(+l.left||0);return l});
+ }else if(d.a==='out'){
+  var b=au20Back(d.uid,d.price);if(b){toast('경매: '+d.by+'님이 더 높게 입찰했습니다 — '+fmtN(b)+'코인 환급');G.fres={ok:false,c:'#e0a64a',txt:'입찰에서 밀렸어요',sub:fmtN(b)+'코인을 전액 돌려받았습니다'}}
+ }else if(d.a==='no'){
+  if(au20Back(d.uid,d.price))toast('경매: 입찰이 늦었습니다 — 코인을 돌려받았습니다');
+ }else if(d.a==='win'){
+  var l=d.lot;if(!l||!G.hold||G.hold[l.uid]!==l.price)return;
+  delete G.hold[l.uid];au20Grant(l);
+  var nm=lotInfo(l).n;toast('경매 낙찰! '+nm);sfx('win');G.fres={ok:true,c:'#6fd49a',txt:'낙찰 성공!',sub:nm+' · '+fmtN(l.price)+'코인'};
+  if(autoOn)doSave(true);
+ }
+ au20Render();
+}
+function au20Bid(uid){
+ var l=AU20.lots.filter(function(x){return x.uid===uid})[0];
+ if(!l||l.sold||G.state!=='play')return;
+ if(!au20Auth()&&!NET.on){toast('방에 연결하는 중입니다');return}
+ if(!G.hold)G.hold={};
+ if(l.top===au20Me()||G.hold[uid]){toast('이미 입찰했습니다');return}
+ var p=au20Next(l);
+ if(G.gold<p){toast('코인이 부족합니다 ('+fmtN(p)+' 필요)');return}
+ G.gold-=p;G.hold[uid]=p;
+ var m={t:'au',a:'bid',uid:uid,price:p,n:nick()};
+ if(au20Auth())au20Host('h',m);else send(NET.conns[0],m);
+}
+function au20Tick(){
+ var now=Date.now(),dt=AU20.last?(now-AU20.last)/1000:0;AU20.last=now;
+ if(NET.host)NET.me='h';
+ var role=NET.host?'auth':(NET.conns[0]||'wait');
+ if(role!==AU20.role){
+  if(AU20.role!==null){
+   var s=0,k;for(k in G.hold)s+=G.hold[k];
+   if(s){G.gold+=s;G.hold={};toast('방이 바뀌어 입찰이 취소되고 '+fmtN(s)+'코인을 돌려받았습니다')}
+   AU20.lots.forEach(function(l){if(l.top&&!l.sold){l.top=null;l.tn='';l.end=0;l.price=AUC_START}});
+   if(role!=='auth')AU20.lots=[];
+  }
+  AU20.role=role;
+ }
+ if(au20Auth()){
+  var ch=au20Drop(function(t,l){return t==='h'?!(G.hold&&G.hold[l.uid]):!pc(t)});
+  if(!AU20.lots.length){au20Fill();ch=true}
+  AU20.lots.forEach(function(l){
+   if(l.sold||!l.top||now<l.end)return;
+   l.sold=true;ch=true;
+   au20To(l.top,{t:'au',a:'win',lot:{uid:l.uid,k:l.k,id:l.id,qty:l.qty,price:l.price}});
+   if(NET.on){var m={t:'c',n:'경매',s:l.tn+'님이 '+lotInfo(l).n+' 낙찰'};chatAdd(m.n,m.s);bcast(m)}
+  });
+  AU20.rt-=dt;
+  if(AU20.rt<=0){au20Fill();ch=true;toast('경매 물품이 새로 올라왔습니다')}
+  if(ch||now-AU20.sent>=2000)au20Cast();
+ }else AU20.rt=Math.max(0,AU20.rt-dt);
+ if(G.ui==='auction'){
+  var sig=au20Me()+AU20.lots.map(function(l){return l.uid+l.price+l.top+l.sold}).join('|');
+  if(sig!==AU20.sig){AU20.sig=sig;renderPanel()}
+  AU20.lots.forEach(function(l){var e=$('al_'+l.uid);if(e)e.textContent=au20Left(l)+'초 뒤 낙찰'});
+  var te=$('aucTimer');if(te)te.textContent=aucTimerText();
+ }
+ au20SkipUi();
+}
+aucRefund=function(g){var t=0,k;for(k in g.hold)t+=g.hold[k];return t};
+refreshAuction=function(){};
+aucTimerText=function(){return fmtT(Math.max(0,AU20.rt))};
+var lotInfo19=lotInfo;lotInfo=function(l){
+ if(l.k==='skip')return {t:'특수 보스 스킵권',n:'5층 보스 스킵권 '+(l.qty||1)+'장',d:'5의 배수 층(5·10·15층…)의 특수 보스를 건너뛰고 다음 층으로 갑니다. 던전에서 G 키로 사용합니다.',g:'⏭',c:'#4ad0ff'};
+ return lotInfo19(l);
+};
+auctionHTML=function(){
+ var h=resHTML()+'<div class="forge-hero auc"><h5>◆ 공유 경매장 ◆</h5><p>같은 방(월드 로비 채널)의 플레이어가 같은 물품을 함께 봅니다. 시작가 '+fmtN(AUC_START)+'코인, 다음 입찰은 10%씩 오릅니다.<br>입찰한 뒤 <b>'+AU20.wait+'초 동안 다른 플레이어가 입찰하지 않으면 낙찰</b>됩니다. 새 입찰이 들어오면 시간은 다시 '+AU20.wait+'초가 되고, 밀린 사람은 코인을 전액 돌려받습니다.</p><p>새 물품까지 <b id="aucTimer" style="color:#e0a64a">'+aucTimerText()+'</b> · 보유 스킵권 <b style="color:#4ad0ff">'+(G.skips|0)+'장</b></p></div>';
+ if(!AU20.lots.length)h+='<p class="hint">경매 물품을 불러오는 중입니다…</p>';
+ AU20.lots.forEach(function(l){
+  var f=lotInfo(l),np=au20Next(l),mine=l.top===au20Me();
+  var st=l.sold?'낙찰: '+escH(l.tn):l.top?(mine?'내가 최고 입찰':'최고 입찰: '+escH(l.tn)):'입찰 없음';
+  h+='<div class="lot" style="--lc:'+(l.sold?'#8794a3':f.c)+'"><div class="gem">'+f.g+'</div><div class="fi"><span class="tag">'+f.t+'</span><b>'+f.n+'</b><div class="lvname">'+f.d+'</div><div class="lvname" style="color:'+(mine?'#6fd49a':'#e0a64a')+'">'+st+(l.top&&!l.sold?' · <span id="al_'+l.uid+'">'+au20Left(l)+'초 뒤 낙찰</span>':'')+'</div></div><div class="lp"><span>'+(l.sold?'낙찰가':l.top?'현재가':'시작가')+'</span><b>'+fmtN(l.price)+'</b>'+(l.sold?'':'<span>입찰가 '+fmtN(np)+'</span>')+'</div><div class="lb">'+(l.sold?'':'<button class="btn" data-act="abid" data-u="'+l.uid+'"'+(mine||G.gold<np?' disabled':'')+'>BID</button>')+'</div></div>';
+ });
+ return h+aucSellHTML();
+};
+$('panel').addEventListener('click',function(ev){var c=ev.target.closest('[data-act="abid"]');if(c&&!c.disabled){au20Bid(c.dataset.u);renderPanel()}});
+var hostRecv19=hostRecv;hostRecv=function(c,d){if(d&&d.t==='au'&&!d.rt){au20Host(c.pid,d);return}hostRecv19(c,d)};
+var clientRecv19=clientRecv;clientRecv=function(d){if(d&&d.t==='au'){au20Client(d);return}clientRecv19(d)};
+var restart19=restart;restart=function(){
+ var m={t:'au',a:'quit'};if(au20Auth())au20Host('h',m);else send(NET.conns[0],m);
+ restart19();
+};
+/* --- 특수 보스 스킵권 --- */
+function au20CanSkip(){return G.state==='play'&&G.scene==='field'&&!G.arena&&!G.pk&&G.floor%5===0&&!G.door&&(G.skips|0)>0}
+function au20Skip(){
+ if(G.state!=='play'||G.ui||G.pk)return;
+ if(!(G.skips|0)){toast('보스 스킵권이 없습니다 (경매장에서 입찰)');return}
+ if(G.scene!=='field'||G.arena){toast('던전에서만 사용할 수 있습니다');return}
+ if(G.floor%5!==0){toast('5의 배수 층에서만 사용할 수 있습니다');return}
+ if(G.door){toast('이미 보스를 처치했습니다. 문으로 가세요');return}
+ if(NET.on&&(NET.wait||NET.co||NET.uco>1)){toast('같이 도전 중에는 사용할 수 없습니다');return}
+ G.skips--;var f=G.floor;utDone();G.bo=null;
+ G.maxFloor=Math.max(G.maxFloor||0,f);
+ nextFloor();
+ toast('⏭ '+f+'층 보스를 스킵했습니다 (남은 스킵권 '+G.skips+'장)');sfx('win');
+ if(autoOn)doSave(true);
+}
+function au20SkipUi(){
+ var b=$('skipBtn');
+ if(!b){var st=$('stage');if(!st)return;b=document.createElement('button');b.id='skipBtn';b.className='btn';b.style.cssText='position:absolute;z-index:1;right:10px;bottom:10px;padding:6px 14px;font-size:14px';b.addEventListener('mousedown',function(e){e.preventDefault()});b.onclick=function(){au20Skip();cv.focus()};b.hidden=true;st.appendChild(b)}
+ var on=au20CanSkip()&&!G.ui;
+ if(b.hidden===on)b.hidden=!on;
+ if(on){var t='⏭ 보스 스킵 (G) · '+G.skips+'장';if(b.textContent!==t)b.textContent=t}
+}
+window.addEventListener('keydown',function(e){if(e.code!=='KeyG'||e.repeat||e.ctrlKey||e.metaKey||(e.target&&(e.target.tagName==='INPUT'||e.target.tagName==='SELECT')))return;au20Skip()});
+setInterval(au20Tick,300);
 
 preloadFonts();
 netInit();
